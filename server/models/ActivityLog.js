@@ -11,7 +11,7 @@ const activityLogSchema = new mongoose.Schema(
         'user.login',
         'project.created', 'project.updated', 'project.deleted',
         'task.created', 'task.updated', 'task.assigned', 'task.status_changed', 'task.deleted',
-        'comment.created',
+        'comment.created', 'user.registered', 'user.role_changed',
       ],
     },
     entityType: { type: String, required: true, enum: ['User', 'Project', 'Task', 'Comment'] },

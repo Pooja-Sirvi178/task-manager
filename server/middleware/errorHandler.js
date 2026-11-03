@@ -21,6 +21,11 @@ const normalize = (err) => {
   if (err.name === 'JsonWebTokenError') return new AppError('Invalid token', 401);
   if (err.name === 'TokenExpiredError') return new AppError('Token expired', 401);
   if (err.type === 'entity.parse.failed') return new AppError('Invalid JSON body', 400);
+    // Errors from libraries that follow the http-errors convention (e.g. body too large -> 413)
+  if (err.expose && err.statusCode >= 400 && err.statusCode < 500) {
+    return new AppError(err.message, err.statusCode);
+  }
+
 
   return err; // unknown error = real bug
 };
