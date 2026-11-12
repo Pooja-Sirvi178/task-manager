@@ -2,6 +2,7 @@
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const activity = require('./activity.service');
+const { escapeRegex } = require('../utils/regex');
 
 exports.list = async ({ page, limit }) => {
   const filter = { deletedAt: null };
@@ -25,4 +26,13 @@ exports.changeRole = async (actor, targetId, role) => {
   await user.save();
   await activity.record(actor._id, 'user.role_changed', 'User', user._id, { from: previous, to: role });
   return user;
+};
+
+exports.directory = async ({ search }) => {
+  const filter = { deletedAt: null, isActive: true };
+  if (search) {
+    const rx = { $regex: escapeRegex(search), $options: 'i' };
+    filter.$or = [{ name: rx }, { email: rx }];
+  }
+  return User.find(filter).select('name email role').sort({ name: 1 }).limit(20);
 };

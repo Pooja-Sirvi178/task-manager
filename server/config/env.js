@@ -1,5 +1,4 @@
-// server/config/env.js
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const Joi = require('joi');
 
 const schema = Joi.object({

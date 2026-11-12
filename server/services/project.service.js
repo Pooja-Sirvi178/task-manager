@@ -6,6 +6,7 @@ const AppError = require('../utils/AppError');
 const { escapeRegex } = require('../utils/regex');
 const { buildMeta } = require('../utils/pagination');
 const activity = require('./activity.service');
+const statsCache = require('./statsCache'); // CACHE
 const { isAdmin, canManageProject, idEquals } = require('./access');
 
 const POPULATE = [
@@ -68,19 +69,24 @@ exports.getById = async (user, id) => {
   const project = await findAccessible(user, id);
   const manage = canManageProject(user, project);
 
-  // Task counts by status. People who don't manage the project only count their own tasks.
-  const match = { project: project._id, deletedAt: null };
-  if (!manage) match.assignee = user._id;
+  // CACHE: task counts by status. People who don't manage the project only count their own tasks.
+  // Cleared by every task or member change (see statsCache).
+  const scope = manage ? 'all' : user._id.toString();
+  const stats = await statsCache.wrap(project._id, scope, async () => {
+    const match = { project: project._id, deletedAt: null };
+    if (!manage) match.assignee = user._id;
 
-  const rows = await Task.aggregate([
-    { $match: match },
-    { $group: { _id: '$status', count: { $sum: 1 } } },
-  ]);
-  const taskStats = { todo: 0, in_progress: 0, done: 0 };
-  rows.forEach((r) => { taskStats[r._id] = r.count; });
+    const rows = await Task.aggregate([
+      { $match: match },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
+    const counts = { todo: 0, in_progress: 0, done: 0 };
+    rows.forEach((r) => { counts[r._id] = r.count; });
+    return counts;
+  });
 
   await project.populate(POPULATE);
-  return { project, taskStats };
+  return { project, taskStats: { ...stats } }; // a copy, so nobody can modify the cached object
 };
 
 exports.update = async (user, id, changes) => {
@@ -97,6 +103,7 @@ exports.remove = async (user, id) => {
   project.deletedAt = now;
   await project.save();
   await Task.updateMany({ project: project._id, deletedAt: null }, { deletedAt: now }); // cascade
+  statsCache.invalidateProject(project._id); // CACHE
   await activity.record(user._id, 'project.deleted', 'Project', project._id, { name: project.name });
 };
 
@@ -124,6 +131,7 @@ exports.removeMember = async (user, id, userId) => {
 
   // Accuracy: nobody should stay assigned to tasks in a project they left
   await Task.updateMany({ project: project._id, assignee: userId, deletedAt: null }, { assignee: null });
+  statsCache.invalidateProject(project._id); // CACHE
 
   await activity.record(user._id, 'project.updated', 'Project', project._id, { memberRemoved: userId });
   return project.populate(POPULATE);

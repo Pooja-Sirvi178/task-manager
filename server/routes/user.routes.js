@@ -5,12 +5,15 @@ const validate = require('../middleware/validate');
 const authenticate = require('../middleware/authenticate');
 const authorize = require('../middleware/authorize');
 const { ROLES } = require('../config/roles');
-const { updateRoleSchema } = require('../validations/user.validation');
+const { updateRoleSchema, directoryQuerySchema } = require('../validations/user.validation');
 
-// Every route in this file: logged in AND admin
-router.use(authenticate, authorize(ROLES.ADMIN));
+router.use(authenticate);
 
-router.get('/', ctrl.listUsers);
-router.patch('/:id/role', validate(updateRoleSchema), ctrl.updateRole);
+// Admin and manager: small searchable list for picking project members
+router.get('/directory', authorize(ROLES.ADMIN, ROLES.MANAGER), validate(directoryQuerySchema, 'query'), ctrl.directory);
+
+// Admin only
+router.get('/', authorize(ROLES.ADMIN), ctrl.listUsers);
+router.patch('/:id/role', authorize(ROLES.ADMIN), validate(updateRoleSchema), ctrl.updateRole);
 
 module.exports = router;

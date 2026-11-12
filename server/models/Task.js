@@ -15,8 +15,10 @@ const taskSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Indexes on fields we filter by most
-taskSchema.index({ project: 1, status: 1 });
-taskSchema.index({ assignee: 1, dueDate: 1 });
+// Equality fields first, then the sort fields. Matches the sort used by task.service.js:
+// { [sortBy]: direction, _id: 1 }. "Tasks of a project" and "tasks assigned to a user"
+// are our two main list queries.
+taskSchema.index({ project: 1, deletedAt: 1, createdAt: -1, _id: 1 });
+taskSchema.index({ assignee: 1, deletedAt: 1, createdAt: -1, _id: 1 });
 
 module.exports = mongoose.model('Task', taskSchema);

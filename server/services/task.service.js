@@ -5,6 +5,7 @@ const AppError = require('../utils/AppError');
 const { escapeRegex } = require('../utils/regex');
 const { buildMeta } = require('../utils/pagination');
 const activity = require('./activity.service');
+const statsCache = require('./statsCache'); // CACHE
 const { isAdmin, canManageProject, isParticipant, idEquals } = require('./access');
 
 const POPULATE = [
@@ -42,6 +43,7 @@ exports.create = async (user, data) => {
   assertAssignable(project, data.assignee);
 
   const task = await Task.create(data);
+  statsCache.invalidateProject(project._id); // CACHE
   await activity.record(user._id, 'task.created', 'Task', task._id, { title: task.title, project: project._id });
   if (task.assignee) {
     await activity.record(user._id, 'task.assigned', 'Task', task._id, { to: task.assignee });
@@ -100,6 +102,7 @@ exports.update = async (user, id, changes) => {
   if (modified.length === 0) return task.populate(POPULATE);
 
   await task.save();
+  statsCache.invalidateProject(task.project); // CACHE
 
   // Audit trail: one entry per kind of change
   if (modified.includes('status')) {
@@ -121,5 +124,6 @@ exports.remove = async (user, id) => {
 
   task.deletedAt = new Date();
   await task.save();
+  statsCache.invalidateProject(task.project); // CACHE
   await activity.record(user._id, 'task.deleted', 'Task', task._id, { title: task.title });
 };

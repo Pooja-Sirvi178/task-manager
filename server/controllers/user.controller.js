@@ -14,3 +14,8 @@ exports.updateRole = asyncHandler(async (req, res) => {
   const user = await userService.changeRole(req.user, req.params.id, req.body.role);
   sendSuccess(res, { user }, 'Role updated');
 });
+
+exports.directory = asyncHandler(async (req, res) => {
+  const users = await userService.directory(req.validatedQuery);
+  sendSuccess(res, { users });
+});
