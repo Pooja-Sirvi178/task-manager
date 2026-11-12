@@ -13,6 +13,7 @@ const schema = Joi.object({
   CLIENT_URL: Joi.string().default('http://localhost:5173'),
   // How many proxies sit in front of the app (0 = none). Needed for correct client IPs.
   TRUST_PROXY: Joi.number().integer().min(0).default(0),
+    ENABLE_DOCS: Joi.boolean().default(false),
 }).unknown(true);
 
 const { value, error } = schema.validate(process.env, { abortEarly: false });
@@ -44,6 +45,7 @@ module.exports = {
   mongoUri: value.MONGO_URI,
   clientOrigins: value.CLIENT_URL.split(',').map((s) => s.trim()).filter(Boolean),
   trustProxy: value.TRUST_PROXY,
+  enableDocs: value.ENABLE_DOCS,
   jwt: {
     accessSecret: value.JWT_ACCESS_SECRET,
     refreshSecret: value.JWT_REFRESH_SECRET,

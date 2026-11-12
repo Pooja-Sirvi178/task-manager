@@ -1,0 +1,501 @@
+openapi: 3.0.3
+info:
+  title: Team Task Manager API
+  version: 1.0.0
+  description: |
+    REST API for managing projects, tasks and employees.
+
+    **Authentication.** Call `POST /auth/login`, copy `data.accessToken`, press **Authorize** and paste it.
+    Access tokens last 15 minutes. The refresh token lives in an httpOnly cookie and is used by
+    `POST /auth/refresh`. In local development that endpoint and `POST /auth/logout` answer 403 when called
+    from this page, because this page's origin differs from `CLIENT_URL`.
+
+    **Responses.** Success: `{ "success": true, "message": "...", "data": ... }`.
+    Failure: `{ "success": false, "message": "...", "errors": [...] }`.
+
+    **Visibility.** Things a person may not see are reported as `404`, not `403`.
+    **Rate limits.** Exceeding them returns `429`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Projects
+  - name: Tasks
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check
+      security: []
+      responses:
+        '200': { description: "The API is running", content: { application/json: { schema: { $ref: '#/components/schemas/HealthEnvelope' } } } }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account (always a member)
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RegisterBody' } } } }
+      responses:
+        '201': { description: "Registered. Sets the refresh cookie.", content: { application/json: { schema: { $ref: '#/components/schemas/AuthEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      description: Failed attempts are limited to 5 per 15 minutes per IP.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoginBody' } } } }
+      responses:
+        '200': { description: "Logged in. Sets the refresh cookie.", content: { application/json: { schema: { $ref: '#/components/schemas/AuthEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: "Too many attempts", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Get a new access token using the refresh cookie
+      description: Rotates the refresh token. Re-using an old refresh token revokes the session.
+      security: []
+      responses:
+        '200': { description: "New tokens issued", content: { application/json: { schema: { $ref: '#/components/schemas/AuthEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out (revokes the refresh token)
+      security: []
+      responses:
+        '200': { description: "Logged out", content: { application/json: { schema: { $ref: '#/components/schemas/EmptyEnvelope' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: The logged-in user
+      responses:
+        '200': { description: "Current user", content: { application/json: { schema: { $ref: '#/components/schemas/UserEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /users:
+    get:
+      tags: [Users]
+      summary: List employees (admin)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: search, in: query, description: "Matches name or email", schema: { type: string, maxLength: 100 } }
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive] } }
+      responses:
+        '200': { description: "A page of employees", content: { application/json: { schema: { $ref: '#/components/schemas/UserListEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Users]
+      summary: Add an employee (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateUserBody' } } } }
+      responses:
+        '201': { description: "Employee created", content: { application/json: { schema: { $ref: '#/components/schemas/UserEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /users/directory:
+    get:
+      tags: [Users]
+      summary: Search active users to add to a project (admin or manager)
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200': { description: "Up to 20 matches", content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Users]
+      summary: Edit name or email (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserBody' } } } }
+      responses:
+        '200': { description: "Updated", content: { application/json: { schema: { $ref: '#/components/schemas/UserEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Users]
+      summary: Delete an employee (admin)
+      description: |
+        Soft delete. Access ends at once, the person leaves every project, their tasks become unassigned,
+        projects they own are transferred to the admin who deletes them, and the email address is freed.
+        You cannot delete yourself.
+      responses:
+        '200': { description: "Deleted", content: { application/json: { schema: { $ref: '#/components/schemas/DeleteUserEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{id}/role:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Users]
+      summary: Change a role (admin, not your own)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoleBody' } } } }
+      responses:
+        '200': { description: "Role changed", content: { application/json: { schema: { $ref: '#/components/schemas/UserEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Users]
+      summary: Activate or deactivate an employee (admin, not yourself)
+      description: Deactivating ends the person's access at once and revokes their sessions.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/StatusBody' } } } }
+      responses:
+        '200': { description: "Status changed", content: { application/json: { schema: { $ref: '#/components/schemas/UserEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List visible projects
+      description: Admins see all projects. Everyone else sees projects they own or belong to.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: sortBy, in: query, schema: { type: string, enum: [createdAt, updatedAt, name], default: createdAt } }
+        - $ref: '#/components/parameters/Order'
+      responses:
+        '200': { description: "A page of projects", content: { application/json: { schema: { $ref: '#/components/schemas/ProjectListEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Projects]
+      summary: Create a project (admin or manager)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateProjectBody' } } } }
+      responses:
+        '201': { description: "Created. The caller becomes the owner.", content: { application/json: { schema: { $ref: '#/components/schemas/ProjectEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Projects]
+      summary: One project with task counts
+      responses:
+        '200': { description: "The project", content: { application/json: { schema: { $ref: '#/components/schemas/ProjectDetailEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Projects]
+      summary: Edit a project (owner or admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateProjectBody' } } } }
+      responses:
+        '200': { description: "Updated", content: { application/json: { schema: { $ref: '#/components/schemas/ProjectEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Projects]
+      summary: Delete a project and its tasks (owner or admin)
+      responses:
+        '200': { description: "Deleted", content: { application/json: { schema: { $ref: '#/components/schemas/EmptyEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{id}/members:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Projects]
+      summary: Add a member (owner or admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AddMemberBody' } } } }
+      responses:
+        '200': { description: "Member added", content: { application/json: { schema: { $ref: '#/components/schemas/ProjectEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /projects/{id}/members/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - { name: userId, in: path, required: true, schema: { $ref: '#/components/schemas/ObjectId' } }
+    delete:
+      tags: [Projects]
+      summary: Remove a member (owner or admin)
+      description: The member's tasks in this project become unassigned.
+      responses:
+        '200': { description: "Member removed", content: { application/json: { schema: { $ref: '#/components/schemas/ProjectEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks:
+    get:
+      tags: [Tasks]
+      summary: List visible tasks
+      description: |
+        Admins see all tasks. Owners see all tasks of their projects plus tasks assigned to them.
+        Everyone else sees only tasks assigned to them.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: project, in: query, schema: { $ref: '#/components/schemas/ObjectId' } }
+        - { name: assignee, in: query, schema: { $ref: '#/components/schemas/ObjectId' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/TaskStatus' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/Priority' } }
+        - { name: search, in: query, description: "Matches the title", schema: { type: string, maxLength: 100 } }
+        - { name: dueAfter, in: query, schema: { type: string, format: date } }
+        - { name: dueBefore, in: query, schema: { type: string, format: date } }
+        - { name: sortBy, in: query, schema: { type: string, enum: [createdAt, updatedAt, dueDate, title], default: createdAt } }
+        - $ref: '#/components/parameters/Order'
+      responses:
+        '200': { description: "A page of tasks", content: { application/json: { schema: { $ref: '#/components/schemas/TaskListEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Tasks]
+      summary: Create a task (project owner or admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateTaskBody' } } } }
+      responses:
+        '201': { description: "Created", content: { application/json: { schema: { $ref: '#/components/schemas/TaskEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Tasks]
+      summary: One task
+      responses:
+        '200': { description: "The task", content: { application/json: { schema: { $ref: '#/components/schemas/TaskEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Tasks]
+      summary: Update a task
+      description: Owners and admins may change any field. The assignee may change only `status`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateTaskBody' } } } }
+      responses:
+        '200': { description: "Updated", content: { application/json: { schema: { $ref: '#/components/schemas/TaskEnvelope' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Tasks]
+      summary: Delete a task (project owner or admin)
+      responses:
+        '200': { description: "Deleted", content: { application/json: { schema: { $ref: '#/components/schemas/EmptyEnvelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ObjectId' } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+    Order: { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+
+  responses:
+    BadRequest: { description: "Validation failed (details in errors)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: "Missing, invalid or expired credentials", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: "Not allowed to do this", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: "Does not exist, or you may not see it", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: "Already exists", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  schemas:
+    ObjectId: { type: string, pattern: '^[0-9a-fA-F]{24}$', example: '6720a1b2c3d4e5f6a7b8c9d0' }
+    Role: { type: string, enum: [admin, manager, member] }
+    TaskStatus: { type: string, enum: [todo, in_progress, done] }
+    Priority: { type: string, enum: [low, medium, high] }
+
+    User:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UserRef:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+    Project:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string }
+        description: { type: string }
+        owner: { $ref: '#/components/schemas/UserRef' }
+        members: { type: array, items: { $ref: '#/components/schemas/UserRef' } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Task:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        title: { type: string }
+        description: { type: string }
+        project: { type: object, properties: { _id: { $ref: '#/components/schemas/ObjectId' }, name: { type: string } } }
+        assignee: { nullable: true, allOf: [ { $ref: '#/components/schemas/UserRef' } ] }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        dueDate: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        pages: { type: integer }
+
+    Envelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        message: { type: string }
+        errors: { type: array, items: { type: string } }
+    EmptyEnvelope: { $ref: '#/components/schemas/Envelope' }
+    HealthEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { uptime: { type: number }, timestamp: { type: string, format: date-time } } } } } ] }
+    AuthEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { user: { $ref: '#/components/schemas/User' }, accessToken: { type: string } } } } } ] }
+    UserEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { user: { $ref: '#/components/schemas/User' } } } } } ] }
+    UserListEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/User' } }, pagination: { $ref: '#/components/schemas/Pagination' } } } } } ] }
+    DirectoryEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { users: { type: array, items: { $ref: '#/components/schemas/UserRef' } } } } } } ] }
+    DeleteUserEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { projectsTransferred: { type: integer } } } } } ] }
+    ProjectEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { project: { $ref: '#/components/schemas/Project' } } } } } ] }
+    ProjectListEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Project' } }, pagination: { $ref: '#/components/schemas/Pagination' } } } } } ] }
+    ProjectDetailEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { project: { $ref: '#/components/schemas/Project' }, taskStats: { type: object, properties: { todo: { type: integer }, in_progress: { type: integer }, done: { type: integer } } } } } } } ] }
+    TaskEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { task: { $ref: '#/components/schemas/Task' } } } } } ] }
+    TaskListEnvelope: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Task' } }, pagination: { $ref: '#/components/schemas/Pagination' } } } } } ] }
+
+    RegisterBody:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 50, description: "No < or > characters" }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 72, description: "Needs a letter and a number" }
+    LoginBody:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    CreateUserBody:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 50 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 72 }
+        role: { allOf: [ { $ref: '#/components/schemas/Role' } ], default: member }
+    UpdateUserBody:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 50 }
+        email: { type: string, format: email }
+    RoleBody:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+    StatusBody:
+      type: object
+      required: [isActive]
+      properties:
+        isActive: { type: boolean }
+    CreateProjectBody:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        description: { type: string, maxLength: 1000 }
+        members: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ObjectId' } }
+    UpdateProjectBody:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        description: { type: string, maxLength: 1000 }
+    AddMemberBody:
+      type: object
+      required: [userId]
+      properties:
+        userId: { $ref: '#/components/schemas/ObjectId' }
+    CreateTaskBody:
+      type: object
+      required: [title, project]
+      properties:
+        title: { type: string, minLength: 2, maxLength: 150 }
+        description: { type: string, maxLength: 2000 }
+        project: { $ref: '#/components/schemas/ObjectId' }
+        assignee: { nullable: true, allOf: [ { $ref: '#/components/schemas/ObjectId' } ], description: "Must be the owner or a member of the project" }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        dueDate: { type: string, format: date, nullable: true }
+    UpdateTaskBody:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 2, maxLength: 150 }
+        description: { type: string, maxLength: 2000 }
+        assignee: { nullable: true, allOf: [ { $ref: '#/components/schemas/ObjectId' } ] }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        dueDate: { type: string, format: date, nullable: true }
