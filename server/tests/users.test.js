@@ -28,9 +28,9 @@ describe('GET /users (admin only)', () => {
     expect(res.body.data.pagination.total).toBeGreaterThanOrEqual(3);
   });
 
-  it('caps the page size at 100', async () => {
+    it('rejects a page size above 100', async () => {
     const res = await request(app).get(`${api}/users`).query({ limit: 1000 }).set(auth(admin));
-    expect(res.body.data.pagination.limit).toBe(100);
+    expect(res.status).toBe(400);
   });
 
   it('never exposes password data', async () => {
